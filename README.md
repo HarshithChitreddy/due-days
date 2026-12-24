@@ -2,6 +2,8 @@
 
 A subscription calendar. See which subscriptions renew on which day, and how much is left to pay this month.
 
+**[Open the app](https://harshithchitreddy.github.io/due-days/)**
+
 <img src="screenshot.png" alt="Due days showing December 2026 with subscription renewals on a spiral-bound calendar" width="320">
 
 ## Features
@@ -15,7 +17,7 @@ A subscription calendar. See which subscriptions renew on which day, and how muc
 
 ## Run it
 
-There is nothing to install or build. Download the repository and open `index.html` in a browser.
+Use the [live version](https://harshithchitreddy.github.io/due-days/), or run your own copy. There is nothing to install or build: download the repository and open `index.html` in a browser.
 
 ## Saving
 
