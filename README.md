@@ -19,7 +19,9 @@ There is nothing to install or build. Download the repository and open `index.ht
 
 ## Saving
 
-The app was made to run as a claude.ai artifact, where subscriptions are saved privately for the signed-in person. Opened anywhere else, everything works except saving: what you add is gone when you reload the page.
+Your subscriptions are saved in your browser (`localStorage`) and never leave your device. They don't sync between browsers or devices, and clearing the browser's site data deletes them.
+
+The same file also runs as a claude.ai artifact, where subscriptions are saved privately for the signed-in person instead.
 
 ## How it works
 

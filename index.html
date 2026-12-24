@@ -169,7 +169,7 @@ function side(){
   $('all').hidden=!sel;$('sort').hidden=!!sel;$('sort').value=sort;
   $('rows').innerHTML=D.map(rowHTML).join('')+(D.length+P.length?(D.length?'':r<0||sel?'':'<p class="empty">Nothing left to pay this month.</p>'):`<p class="empty">${mode==='loading'?'Loading your subscriptions…':sel?'No payments on this day.':'No payments in '+name+'.'}</p>`)+(P.length?(r<0?'':'<p class="paid">Already paid</p>')+P.map(rowHTML).join(''):'');
   $('add').textContent=sel?'Add a payment on this day':'Add subscription';
-  const note=mode==='local'?'Saving isn’t available here. Open this page signed in to claude.ai to keep what you add. ':mode==='slow'?'Can’t reach your saved subscriptions yet. ':'';
+  const note=mode==='local'&&solo?'This browser is blocking storage, so what you add won’t be kept. ':mode==='local'?'Saving isn’t available here. Open this page signed in to claude.ai to keep what you add. ':mode==='slow'?'Can’t reach your saved subscriptions yet. ':'';
   $('note').textContent=note+(isEx()&&mode!=='slow'?'These are examples. They disappear when you add your first subscription.':'');
   $('note').hidden=!$('note').textContent;
 }
@@ -209,12 +209,18 @@ function go(n){
 }
 
 let tt;function toast(msg,undo){const t=$('toast'),b=t.lastElementChild;t.firstElementChild.textContent=msg;b.hidden=!undo;b.onclick=()=>{t.hidden=true;undo()};t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,6000)}
+// Outside claude.ai, subscriptions are kept in this browser's localStorage.
+const KEY='due-days', solo=!window.claude?.use;let disk=false;
+const load=()=>{const v=JSON.parse(localStorage.getItem(KEY)||'{}')||{};return{subs:Array.isArray(v.subs)?v.subs:[],currency:v.currency}};
+const store=f=>{const v=load();f(v);localStorage.setItem(KEY,JSON.stringify(v))};
+function readDisk(){const v=load();subs=v.subs.filter(s=>s&&s.id).map(s=>clean({id:String(s.id),data:()=>s})).filter(valid);if(CUR.includes(v.currency))cur=v.currency}
 const row=s=>({name:s.name,price:s.price,cycle:s.cycle,date:s.date});
 async function put(s){
   if(db)await db.doc(base+'/'+s.id).set(row(s));
+  if(disk)store(v=>v.subs=[...v.subs.filter(x=>x.id!==s.id),{id:s.id,...row(s)}]);
   subs=[...subs.filter(x=>x.id!==s.id),s];draw();
 }
-async function del(s){if(db)await db.doc(base+'/'+s.id).delete();subs=subs.filter(x=>x.id!==s.id);draw()}
+async function del(s){if(db)await db.doc(base+'/'+s.id).delete();if(disk)store(v=>v.subs=v.subs.filter(x=>x.id!==s.id));subs=subs.filter(x=>x.id!==s.id);draw()}
 const fail=()=>toast('That didn’t save. Check your connection and try again.');
 
 const F=['name','price','cycle','date'];
@@ -244,7 +250,7 @@ $('sort').onchange=e=>{sort=e.target.value;side();keep()};
 $('page').onclick=e=>{const n=e.target.closest('[data-nav]'),d=e.target.closest('[data-day]');if(n)go(+n.dataset.nav);else if(d){const k=d.dataset.day;sel=sel===k?null:k;draw();$('page').querySelector(`[data-day="${k}"]`).focus({preventScroll:true})}};
 $('rows').onclick=e=>{const b=e.target.closest('[data-id]');if(!b)return;const s=data().find(x=>x.id===b.dataset.id);if(s){isEx()?open(null,s):open(s);keep()}};
 $('cur').innerHTML=CUR.map(c=>`<option>${c}</option>`).join('');
-$('cur').onchange=async e=>{const was=cur;cur=e.target.value;draw();stats();if(db)try{await db.doc(base+'/lists/settings/main').set({currency:cur})}catch{cur=was;draw();stats();fail()}};
+$('cur').onchange=async e=>{const was=cur;cur=e.target.value;draw();stats();try{if(db)await db.doc(base+'/lists/settings/main').set({currency:cur});if(disk)store(v=>v.currency=cur)}catch{cur=was;draw();stats();fail()}};
 function stats(){
   const yr=data().reduce((t,s)=>t+s.price*(s.cycle==='w'?365.25/7:12/+s.cycle),0);
   $('dl').innerHTML=[[isEx()?'Example subscriptions':'Subscriptions',data().length],['Average per month',money(yr/12)],['Per year',money(yr)]].map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');$('cur').value=cur;
@@ -265,18 +271,23 @@ const roll0=()=>{if(now()!==today){today=now();draw()}};
 document.addEventListener('visibilitychange',()=>document.hidden||roll0());setInterval(roll0,60000);
 
 const clean=d=>{const v=d.data()||{};return{id:d.id,name:String(v.name||'').slice(0,60),price:+v.price||0,cycle:['w','1','3','6','12'].includes(String(v.cycle))?String(v.cycle):'1',date:String(v.date)}};
-(async()=>{
+const valid=s=>s.name&&/^\d{4}-\d\d-\d\d$/.test(s.date);
+const reopen=()=>{if(held){const s=subs.find(x=>x.id===held.edit);if(s)open(s,held.v);held=null}};
+if(solo){
+  try{store(()=>{});readDisk();disk=true;mode='ready'}catch{mode='local'}
+  draw();reopen();
+  addEventListener('storage',e=>{if(disk&&(e.key===KEY||e.key===null))try{readDisk();draw()}catch{}});
+}else (async()=>{
   const slow=setTimeout(()=>{if(mode==='loading'){mode='slow';draw()}},10000);
   let D=null,uid=null;
-  try{if(window.claude?.use){const[a,u]=await Promise.all([claude.use('db'),claude.use('user')]);D=a;uid=u&&await u.id()}}catch{}
+  try{const[a,u]=await Promise.all([claude.use('db'),claude.use('user')]);D=a;uid=u&&await u.id()}catch{}
   if(!D||!uid){clearTimeout(slow);mode='local';draw();return}
   db=D;base='data/users/'+uid;
   db.collection(base).onSnapshot(q=>{
     if(!q.docs.length&&q.metadata?.fromCache)return;
     clearTimeout(slow);mode='ready';
-    subs=q.docs.map(clean).filter(s=>s.name&&/^\d{4}-\d\d-\d\d$/.test(s.date));
-    draw();
-    if(held){const s=subs.find(x=>x.id===held.edit);if(s)open(s,held.v);held=null}
+    subs=q.docs.map(clean).filter(valid);
+    draw();reopen();
   },()=>{clearTimeout(slow);mode='slow';draw()});
   db.doc(base+'/lists/settings/main').onSnapshot(s=>{const c=s.exists&&s.data().currency;if(CUR.includes(c)&&c!==cur){cur=c;draw()}},()=>{});
 })();
