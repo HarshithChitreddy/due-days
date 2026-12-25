@@ -2,6 +2,12 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Due days</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Due days">
+<meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#111112" media="(prefers-color-scheme:dark)">
 <meta name="claude:search" content="A subscription calendar. People add their subscriptions and see each renewal on a spiral-bound monthly page, with the amount left to pay this month on top and a list of upcoming payments below. The page curls over when the month changes. Also a subscription tracker, renewal calendar or recurring bills planner.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -80,6 +86,9 @@ label input,label select{display:block;width:100%;height:48px;margin-top:5px;bor
 #del{color:var(--bad);font-weight:500;padding:0 14px}
 #err{color:var(--bad);font-size:14px;margin:10px 0 0}
 dl{display:grid;grid-template-columns:1fr auto;gap:12px;margin:8px 0}dd{margin:0;font-weight:600}
+h3{font-size:16px;font-weight:600;margin:22px 0 10px;padding-top:18px;border-top:1px solid var(--line)}
+.data{display:grid;grid-template-columns:1fr 1fr;gap:10px}.data .wide{grid-column:1/-1}.data .pill:disabled{opacity:.5;cursor:default}
+#stats .empty{font-size:14px}
 #toast{position:fixed;z-index:9;left:50%;bottom:20px;translate:-50% 0;background:var(--ink);color:var(--bg);border-radius:16px;padding:4px 8px 4px 18px;display:flex;align-items:center;gap:8px;min-height:48px;width:max-content;max-width:calc(100% - 32px);font-size:15px}
 #toast button{font-weight:600;padding:0 12px;min-height:44px;text-decoration:underline}
 [hidden]{display:none!important}
@@ -87,7 +96,7 @@ dl{display:grid;grid-template-columns:1fr auto;gap:12px;margin:8px 0}dd{margin:0
 @media(prefers-reduced-motion:reduce){#total b{transition:none}}
 </style></head><body>
 <main>
-<header><span></span><h1>Subscriptions</h1><button class="ib" id="info" aria-label="Totals and currency"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg></button></header>
+<header><span></span><h1>Subscriptions</h1><button class="ib" id="info" aria-label="Totals, currency and backup"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg></button></header>
 <div class="sum"><div id="total" role="img"></div><div id="label" aria-live="polite"></div></div>
 <section class="cal" id="cal" aria-label="Calendar"><div class="rings" id="rings"></div><div class="page" id="page"></div></section>
 <section class="list"><p id="note" hidden></p><div class="lh"><h2 id="lt">Upcoming</h2><button class="pill" id="all" hidden>Show month</button><select class="pill" id="sort" aria-label="Sort"><option value="date">By date</option><option value="price">By price</option><option value="name">By name</option></select></div><div id="rows"></div><button class="go" id="add">Add subscription</button></section>
@@ -99,7 +108,10 @@ dl{display:grid;grid-template-columns:1fr auto;gap:12px;margin:8px 0}dd{margin:0
 <label>First or next payment<input id="date" type="date"></label>
 <p id="err" role="alert" hidden></p>
 <div class="acts"><button type="button" id="del" hidden>Delete</button><button class="go" id="save">Save</button></div></form></dialog>
-<dialog id="stats" aria-labelledby="st"><div class="dh"><h2 id="st">Totals</h2><button class="ib" data-close aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><dl id="dl"></dl><label>Currency<select id="cur"></select></label><p class="empty">Changing the currency changes the symbol only. Prices aren’t converted. Ticks mean the payment date has passed.</p></dialog>
+<dialog id="stats" aria-labelledby="st"><div class="dh"><h2 id="st">Totals</h2><button class="ib" data-close aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><dl id="dl"></dl><label>Currency<select id="cur"></select></label><p class="empty">Changing the currency changes the symbol only. Prices aren’t converted. Ticks mean the payment date has passed.</p>
+<section id="data" hidden><h3>Your data</h3><div class="data"><button class="pill" id="backup">Save backup</button><button class="pill" id="restore">Restore backup</button><button class="pill wide" id="ics">Export to calendar</button><button class="pill wide" id="install" hidden>Install app</button></div><input type="file" id="file" accept=".json,application/json" aria-label="Backup file" hidden>
+<p class="empty">Subscriptions are kept only in this browser, so save a backup now and then. The calendar file adds each renewal, with a reminder the day before.</p>
+<p class="empty" id="ios" hidden>To install on iPhone or iPad, tap Share, then Add to Home Screen. The installed app starts empty: save a backup here first, then restore it there.</p></section></dialog>
 <div id="toast" role="status" hidden><span></span><button hidden>Undo</button></div>
 <script>
 {
@@ -254,9 +266,71 @@ $('cur').onchange=async e=>{const was=cur;cur=e.target.value;draw();stats();try{
 function stats(){
   const yr=data().reduce((t,s)=>t+s.price*(s.cycle==='w'?365.25/7:12/+s.cycle),0);
   $('dl').innerHTML=[[isEx()?'Example subscriptions':'Subscriptions',data().length],['Average per month',money(yr/12)],['Per year',money(yr)]].map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');$('cur').value=cur;
+  $('backup').disabled=$('ics').disabled=!subs.length;
 }
 $('info').onclick=()=>{stats();$('stats').showModal()};
 $('rings').innerHTML='<i></i>'.repeat(12);
+
+// Backup, calendar export and install. Only outside claude.ai, which saves for the signed-in person.
+async function give(name,type,text){
+  const f=new File([text],name,{type});
+  // Home Screen apps on iOS can't download files, so use the share sheet there.
+  if(navigator.standalone&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')toast('That file couldn’t be shared.')}return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+const count=n=>n+(n===1?' subscription':' subscriptions');
+function readBackup(text){
+  const v=JSON.parse(text);if(v?.app!=='due-days'||!Array.isArray(v.subs))throw Error('not a backup');
+  const ok=s=>s&&typeof s.name==='string'&&s.name.trim()&&typeof s.price==='number'&&s.price>=0&&s.price<1e7&&['w','1','3','6','12'].includes(s.cycle)&&/^\d{4}-\d\d-\d\d$/.test(s.date)&&(d=>iso(d.getFullYear(),d.getMonth(),d.getDate())===s.date)(dt(s.date))&&/^[\w-]{1,64}$/.test(s.id);
+  const list=v.subs.filter(ok).map(s=>({id:s.id,...row(s),name:s.name.trim().slice(0,60)}));
+  return{list,skipped:v.subs.length-list.length,currency:CUR.includes(v.currency)?v.currency:null};
+}
+// Adds to what is here: the backup wins for the same subscription, and exact copies are not added twice.
+function merge(old,list){
+  const key=s=>JSON.stringify(row(s)),by=new Map(old.map(s=>[s.id,s])),seen=new Set(old.map(key));
+  for(const s of list)if(by.has(s.id)||!seen.has(key(s))){by.set(s.id,s);seen.add(key(s))}
+  return[...by.values()];
+}
+function restore(text){
+  let b;try{b=readBackup(text)}catch{return toast('That isn’t a Due days backup.')}
+  if(!b.list.length)return toast('That backup has no subscriptions in it.');
+  const was={subs,currency:cur},set=v=>{if(disk)store(d=>{d.subs=v.subs;d.currency=v.currency});({subs,currency:cur}=v);draw()};
+  try{set({subs:merge(subs,b.list),currency:subs.length?cur:b.currency||cur})}catch{return toast('That didn’t save. This browser’s storage may be full or blocked.')}
+  toast(count(b.list.length)+' restored'+(b.skipped?`, ${b.skipped} skipped as unreadable`:''),()=>{try{set(was)}catch{toast('That couldn’t be undone.')}});
+}
+function nextDate(s){
+  const a=dt(s.date),t=dt(today),f=a>t?a:t;
+  for(let i=0;i<=12;i++){const d=new Date(f.getFullYear(),f.getMonth()+i,1),h=occ(s,d.getFullYear(),d.getMonth()).find(k=>k>=today);if(h)return h}
+}
+function rule(s){
+  if(s.cycle==='w')return'FREQ=WEEKLY';
+  const a=dt(s.date),d=a.getDate(),last=`BYMONTHDAY=${[28,29,30,31].filter(n=>n<=d)};BYSETPOS=-1`;
+  // Days 29 to 31 fall back to the last day of shorter months, as they do on the page.
+  if(s.cycle==='12')return'FREQ=YEARLY'+(a.getMonth()===1&&d===29?';BYMONTH=2;'+last:'');
+  return'FREQ=MONTHLY;INTERVAL='+s.cycle+(d>28?';'+last:'');
+}
+function calendar(){
+  const t=s=>s.replace(/[\\;,]/g,'\\$&').replace(/\s+/g,' '),n=k=>k.replaceAll('-',''),enc=new TextEncoder;
+  const fold=l=>{let out='',w=0;for(const c of l){const b=enc.encode(c).length;if(w+b>74){out+='\r\n ';w=1}out+=c;w+=b}return out};
+  const stamp=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
+  return['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Due days//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Due days',...subs.flatMap(s=>{
+    const k=nextDate(s);if(!k)return[];const e=dt(k);e.setDate(e.getDate()+1);const sum=t(`${s.name} ${money(s.price)}`);
+    return['BEGIN:VEVENT',`UID:${s.id}@due-days`,'DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+n(k),'DTEND;VALUE=DATE:'+n(iso(e.getFullYear(),e.getMonth(),e.getDate())),'RRULE:'+rule(s),'SUMMARY:'+sum,'TRANSP:TRANSPARENT','BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+sum+' renews tomorrow','TRIGGER:-PT15H','END:VALARM','END:VEVENT'];
+  }),'END:VCALENDAR'].map(fold).join('\r\n')+'\r\n';
+}
+if(solo){
+  $('data').hidden=false;
+  $('backup').onclick=()=>give(`due-days-${today}.json`,'application/json',JSON.stringify({app:'due-days',version:1,currency:cur,subs:subs.map(s=>({id:s.id,...row(s)}))},null,2));
+  $('ics').onclick=()=>give('due-days.ics','text/calendar',calendar());
+  $('restore').onclick=()=>$('file').click();
+  $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;let text='';try{if(f.size<2e6)text=await f.text()}catch{}e.target.value='';$('stats').close();restore(text)};
+  let ask=null;
+  addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('install').hidden=false});
+  addEventListener('appinstalled',()=>{$('install').hidden=true});
+  $('install').onclick=()=>{ask?.prompt();ask=null;$('install').hidden=true};
+  $('ios').hidden=navigator.standalone!==false;
+  if(/^https?:$/.test(location.protocol))navigator.serviceWorker?.register('sw.js').catch(()=>{});
+}
 
 const hot=window.claude?.hot;
 function keep(){hot?.snapshot?.(()=>({y,m,sort,sel,form:$('form').open?{edit,v:Object.fromEntries(F.map(k=>[k,$(k).value]))}:null}))}
